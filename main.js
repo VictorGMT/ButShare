@@ -1,5 +1,5 @@
 // Processo principal do app ButShare (Electron).
-const { app, BrowserWindow, desktopCapturer, ipcMain, shell, session, net, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, desktopCapturer, ipcMain, shell, session, net, nativeImage } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 // electron-updater é pesado de carregar (dezenas de arquivos): só é carregado depois que a janela abriu, ver atualizador()
@@ -68,7 +68,6 @@ function criarJanela() {
     title: 'ButShare',
     icon: path.join(__dirname, 'logo.png'),
     backgroundColor: '#24204a',
-    autoHideMenuBar: true,
     // Já são o padrão do Electron; ficam escritos para não sumirem se o padrão mudar
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   });
@@ -220,6 +219,8 @@ if (!app.requestSingleInstanceLock()) {
     janela.show(); janela.focus();
   });
   app.whenReady().then(() => {
+    // Sem o menu padrão do Electron (o app não usa): escondido, ele abria ao soltar o Alt e prendia o teclado (ex.: depois do Alt+Tab)
+    Menu.setApplicationMenu(null);
     travarPermissoes(session.defaultSession);
     criarJanela();
   });
