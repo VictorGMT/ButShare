@@ -1,5 +1,5 @@
 // Processo principal do app ButShare (Electron).
-const { app, BrowserWindow, desktopCapturer, ipcMain, shell, session, net } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, shell, session, net, nativeImage } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 // electron-updater é pesado de carregar (dezenas de arquivos): só é carregado depois que a janela abriu, ver atualizador()
@@ -67,7 +67,7 @@ function criarJanela() {
     height: 780,
     title: 'ButShare',
     icon: path.join(__dirname, 'logo.png'),
-    backgroundColor: '#2b0e16',
+    backgroundColor: '#24204a',
     autoHideMenuBar: true,
     // Já são o padrão do Electron; ficam escritos para não sumirem se o padrão mudar
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
@@ -142,6 +142,20 @@ ipcMain.handle('update-baixar', () => {
   atualizador().downloadUpdate().catch(() => {});
 });
 ipcMain.handle('update-instalar', () => atualizador().quitAndInstall(true, true));   // fecha, instala calado e reabre
+
+// Ícone da janela (e da barra de tarefas) na cor do tema escolhido na página: o logo é de uma cor só, então só troca a cor
+ipcMain.handle('icone', (e, cor) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  if (!win || !/^#[0-9a-f]{6}$/i.test(cor)) return;
+  const img = nativeImage.createFromPath(path.join(__dirname, 'logo.png')).resize({ width: 256, height: 256 });
+  const px = img.toBitmap();   // BGRA, cor pré-multiplicada pelo alfa
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(cor.slice(i, i + 2), 16));
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3] / 255;
+    px[i] = b * a; px[i + 1] = g * a; px[i + 2] = r * a;
+  }
+  win.setIcon(nativeImage.createFromBitmap(px, img.getSize()));
+});
 
 // Telas e janelas para o seletor, com miniatura
 ipcMain.handle('fontes', async (e) => {

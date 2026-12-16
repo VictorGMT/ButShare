@@ -22,5 +22,6 @@ contextBridge.exposeInMainWorld('kp', {
   atualizar: () => ipcRenderer.invoke('update-baixar'),
   verificarUpdate: () => ipcRenderer.invoke('update-verificar'),
   instalar: () => ipcRenderer.invoke('update-instalar'),
-  discord: d => ipcRenderer.invoke('discord', d)
+  discord: d => ipcRenderer.invoke('discord', d),
+  icone: cor => ipcRenderer.invoke('icone', cor)
 });

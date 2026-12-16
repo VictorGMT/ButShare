@@ -31,14 +31,14 @@
   .but[data-p~=sentado] .perna-d .so-sapato-jordan{transform:translate(68px,136px) rotate(-14deg) scale(-1.2,1) translate(-40px,-136px)}
   ${ROUPAS.flatMap(([s, , itens]) => itens.map(([id, , v = '']) => `.but[data-${s}=${id}]{${v}} .but[data-${s}=${id}] .so-${s}-${id}{display:inline}`)).join('\n  ')}
   .but-armario{max-width:620px;margin:auto;color:var(--tinta)}
-  .but-armario::backdrop{background:rgba(20,5,9,.82)}
+  .but-armario::backdrop{background:var(--veu)}
   .but-vitrine{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
   .but.but-previa{position:relative;width:150px;height:175px;margin:40px auto 0;transform:none}
   .but-previa .tudo{pointer-events:none}
   .but-pecas{flex:1;min-width:240px}
   .but-opcoes{display:flex;flex-wrap:wrap;gap:8px}
   .but-opcoes button{padding:7px 12px;font-size:13px}
-  .but-opcoes button[aria-pressed=true]{background:var(--vermelho-btn);color:#fff}
+  .but-opcoes button[aria-pressed=true]{background:var(--destaque-btn);color:#fff}
   .but{position:fixed;left:0;top:0;width:${W}px;height:${H}px;z-index:5;pointer-events:none;will-change:transform}
   .but svg{width:100%;height:100%;overflow:visible;display:block}
   .but .pulo{transition:rotate .15s}
@@ -48,7 +48,7 @@
   .but .tudo{transform-origin:60px 136px;transition:transform .15s;pointer-events:visiblePainted;cursor:grab;touch-action:none}
   .but-arrastando,.but-arrastando *{cursor:grabbing!important}
   .but-botao{background:none;padding:8px;border-radius:10px}
-  .but-botao:hover{background:var(--vinho-alto)}
+  .but-botao:hover{background:var(--alto)}
   .but-botao[aria-pressed=true] .risco{display:none}
   .but-botao[aria-pressed=false]{color:var(--apagado)}
   .but .tronco{transform-origin:60px 120px}
