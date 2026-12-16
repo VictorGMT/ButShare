@@ -299,7 +299,30 @@ function hospedar() {
   let peer = null, stream = null, inicio = 0;
   const calls = new Map();
   const st = t => $('hostStatus').textContent = t;
-  const contar = () => { $('countTxt').textContent = `${calls.size} assistindo`; presenca(); };
+  const contar = () => { $('countTxt').textContent = `${calls.size} assistindo`; presenca(); calls.forEach(c => turbinar(c.peerConnection)); };
+
+  // A placa de vídeo codifica H.264? Pergunta uma vez; a resposta chega antes do primeiro amigo entrar
+  let h264NaPlaca = false;
+  navigator.mediaCapabilities?.encodingInfo?.({ type: 'webrtc', video: { contentType: 'video/H264;profile-level-id=42e01f;packetization-mode=1', width: 1920, height: 1080, bitrate: 8e6, framerate: 60 } })
+    .then(r => h264NaPlaca = r.supported && r.powerEfficient, () => {});
+
+  // Libera bitrate alto (o padrão do navegador costuma ser baixo e deixa a imagem borrada).
+  // Cada amigo recebe uma codificação própria, e todas saem pelo mesmo upload: com muita gente, o upload é dividido
+  const UPLOAD = 20_000_000;
+  function turbinar(pc) {
+    if (!pc) return;
+    const motion = fluidez();
+    const max = Math.min(motion ? 8_000_000 : 6_000_000, UPLOAD / Math.max(1, calls.size));
+    pc.getSenders().forEach(s => {
+      if (!s.track || s.track.kind !== 'video') return;
+      const p = s.getParameters();
+      if (!p.encodings || !p.encodings.length) return;
+      p.encodings[0].maxBitrate = max;
+      p.encodings[0].maxFramerate = motion ? 60 : 30;
+      p.degradationPreference = motion ? 'maintain-framerate' : 'maintain-resolution';
+      s.setParameters(p).catch(() => {});
+    });
+  }
   if (APP) { show('audioBox'); hide('dicaSite'); }
   if (window.kp?.discord) show('discordBox');   // só o app 1.5+ tem o status no Discord
 
@@ -343,12 +366,25 @@ function hospedar() {
 
   // Liga (ou religa) a tela atual para um amigo; religar permite a nova tela ter ou não áudio
   function ligar(id) {
-    const call = peer.call(id, stream);
+    const call = peer.call(id, stream, { sdpTransform: sdp => h264NaPlaca ? preferirH264(sdp) : sdp });
     const antiga = calls.get(id);
     calls.set(id, call);
     antiga?.close();
-    contar();
-    setTimeout(() => turbinar(call.peerConnection, fluidez()), 0);
+    contar();   // reparte o upload entre todos, contando o novo
+    setTimeout(() => {
+      const pc = call.peerConnection;
+      if (!pc) return;
+      turbinar(pc);
+      pc.addEventListener('connectionstatechange', () => {
+        if (pc.connectionState !== 'connected') return;
+        turbinar(pc);
+        // Diagnóstico (Ctrl+Shift+I no app): qual codec saiu e se é a placa de vídeo ou o processador que codifica
+        setTimeout(() => pc.getStats().then(r => r.forEach(s => {
+          if (s.type === 'outbound-rtp' && s.kind === 'video')
+            console.info('ButShare vídeo:', r.get(s.codecId)?.mimeType, s.encoderImplementation, s.powerEfficientEncoder ? '(placa de vídeo)' : '(processador)');
+        })), 5000);
+      });
+    }, 0);
     call.on('close', () => { if (calls.get(id) === call) { calls.delete(id); contar(); } });
   }
 
@@ -550,22 +586,23 @@ function pararAudio() {
   audioCtx = null;
 }
 
-// Libera bitrate alto (o padrão do navegador costuma ser baixo e deixa a imagem borrada)
-function turbinar(pc, motion) {
-  if (!pc) return;
-  const aplicar = () => pc.getSenders().forEach(s => {
-    if (!s.track || s.track.kind !== 'video') return;
-    const p = s.getParameters();
-    if (!p.encodings || !p.encodings.length) return;
-    p.encodings[0].maxBitrate = motion ? 8_000_000 : 6_000_000;
-    p.encodings[0].maxFramerate = motion ? 60 : 30;
-    p.degradationPreference = motion ? 'maintain-framerate' : 'maintain-resolution';
-    s.setParameters(p).catch(() => {});
+/* ---------- Ajustes da ligação (SDP = a "ficha" que os dois PCs trocam dizendo o que sabem enviar e receber) ---------- */
+// Põe o H.264 na frente dos outros codecs de vídeo. Vai na oferta de quem compartilha; quem assiste responde na mesma ordem.
+// Só quando o PC codifica H.264 na placa de vídeo (ver hospedar): o padrão do navegador (VP8) roda no processador,
+// que em 1080p60 pesa justo quando a pessoa está jogando. Quem não tiver H.264 cai no próximo codec da lista.
+function preferirH264(sdp) {
+  const h264 = new Set([...sdp.matchAll(/a=rtpmap:(\d+) H264\//gi)].map(m => m[1]));
+  return sdp.replace(/^(m=video \S+ \S+)((?: \d+)+)/m, (_, cab, pts) => {
+    const l = pts.trim().split(' ');
+    return cab + ' ' + [...l.filter(p => h264.has(p)), ...l.filter(p => !h264.has(p))].join(' ');
   });
-  aplicar();
-  pc.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'connected') aplicar();
-  });
+}
+// Som estéreo a 128 kbps em vez de mono a ~32 kbps (o padrão, feito pra voz). Vai na resposta de quem assiste:
+// é a ficha de quem recebe que diz ao outro lado como codificar.
+function audioEstereo(sdp) {
+  const pt = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i)?.[1];
+  if (!pt) return sdp;
+  return sdp.replace(new RegExp(`a=fmtp:${pt} [^\\r\\n]*`), l => l.includes('stereo=') ? l : l + ';stereo=1;sprop-stereo=1;maxaveragebitrate=128000');
 }
 
 /* ---------- Quem assiste ---------- */
@@ -593,7 +630,7 @@ function assistir(sala) {
     });
     p.on('call', call => {
       atual = call; // ao trocar de tela chega uma ligação nova; a antiga fecha sem encerrar
-      call.answer();
+      call.answer(undefined, { sdpTransform: audioEstereo });
       call.on('stream', s => {
         if (!minha()) return;
         clearTimeout(timer); etapa = 'ok';
