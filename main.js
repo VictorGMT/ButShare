@@ -1,5 +1,5 @@
 // Processo principal do app ButShare (Electron).
-const { app, BrowserWindow, desktopCapturer, ipcMain, shell, session } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, shell, session, net } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 // electron-updater é pesado de carregar (dezenas de arquivos): só é carregado depois que a janela abriu, ver atualizador()
@@ -73,8 +73,9 @@ function criarJanela() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   });
   janela = win;
-  // Rodando pelo npm start: abre o index.html desta pasta, pra testar mudanças antes de subir pro site
-  const local = !app.isPackaged;
+  // Rodando pelo npm start: abre o index.html desta pasta, pra testar mudanças antes de subir pro site.
+  // Sem internet nenhuma: abre direto a cópia de dentro do app, sem esperar SITE_MS na tela vazia
+  const local = !app.isPackaged || !net.isOnline();
   // Site lento (internet ruim, GitHub demorando): depois de SITE_MS usa a cópia de dentro do app em vez de ficar na tela vazia
   let copia = local;
   const usarCopia = () => { clearTimeout(lento); if (!copia && !win.isDestroyed()) { copia = true; win.loadFile('index.html'); } };
@@ -87,7 +88,16 @@ function criarJanela() {
   });
   // Site respondeu com erro (ex.: 404 se o endereço mudar): também usa a cópia de dentro do app
   win.webContents.on('did-navigate', (_e, url, status) => {
+    pararAudio();   // página nova (recarregou, trocou pra cópia): ninguém mais ouve o audiocap
     if (status >= 400 && url.startsWith(SITE)) usarCopia();
+  });
+  // A página travou: para o áudio e recarrega, em vez de deixar a janela branca (no máximo uma vez a cada 10 s)
+  let ultimaQueda = 0;
+  win.webContents.on('render-process-gone', (_e, d) => {
+    pararAudio();
+    if (d.reason === 'clean-exit' || win.isDestroyed() || Date.now() - ultimaQueda < 10000) return;
+    ultimaQueda = Date.now();
+    win.webContents.reload();
   });
   // A janela só mostra o próprio site; qualquer outro link abre no navegador padrão
   win.webContents.on('will-navigate', (e, url) => {

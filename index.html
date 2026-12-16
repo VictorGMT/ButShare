@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ButShare</title>
 <link rel="icon" href="logo.png">
-<!-- Biblioteca de conexão guardada no próprio repositório: não depende de site de terceiros -->
-<script src="peerjs.min.js"></script>
 <script src="but.js" defer></script>
 <style>
   /* JetBrains Mono (SIL OFL), guardada no repositório como a peerjs */
@@ -117,6 +115,7 @@
   .cabeca{display:flex;justify-content:space-between;align-items:center;gap:12px}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
   .grid:empty::before{content:"Nada aqui.";color:var(--apagado)}
+  .carregando .grid:empty::before{content:"Carregando…"}
   .fonte{display:block;background:none;padding:0;text-align:left;font-weight:400;border-radius:12px}
   .fonte:hover{background:none}
   .fonte img{width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--tela);border-radius:12px;display:block;box-shadow:0 0 0 3px transparent;transition:box-shadow .12s}
@@ -224,6 +223,9 @@
   </div>
 </div>
 
+<!-- Biblioteca de conexão guardada no próprio repositório: não depende de site de terceiros.
+     Aqui embaixo e não no <head>: a página aparece antes de baixar os 93 KB dela -->
+<script src="peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const show = (...ids) => ids.forEach(i => $(i).classList.remove('hidden'));
@@ -372,8 +374,12 @@ function hospedar() {
       if (peer !== p) return;
       clearTimeout(timerSala); tentativasSala = 0;
       $('link').value = (APP ? SITE : location.origin + location.pathname) + '?sala=' + id;
+      // Já copia o link na primeira vez que a sala abre (não quando só reconecta ao servidor, pra não
+      // sobrescrever o que a pessoa copiou depois). Se o navegador não deixar, fica o botão Copiar link.
+      const primeira = $('linkBox').classList.contains('hidden');
       show('linkBox');
       st('');
+      if (primeira) copiar().then(() => st('Link copiado: é só colar no chat da call.'), () => {});
       presenca();
     });
     // Caiu a ligação com o servidor depois de aberta: reconecta com o mesmo link
@@ -425,10 +431,16 @@ function hospedar() {
   }
   $('stop').onclick = parar;
 
-  $('copy').onclick = () => navigator.clipboard.writeText($('link').value).then(() => {
-    $('copy').innerHTML = icone('ok', 18) + '<span>Copiado</span>';
-    setTimeout(() => $('copy').innerHTML = icone('copiar', 18) + '<span>Copiar link</span>', 1500);
-  });
+  // Copia o link e mostra "Copiado" no botão por 1,5 s
+  let timerCopia;
+  function copiar() {
+    return navigator.clipboard.writeText($('link').value).then(() => {
+      $('copy').innerHTML = icone('ok', 18) + '<span>Copiado</span>';
+      clearTimeout(timerCopia);
+      timerCopia = setTimeout(() => $('copy').innerHTML = icone('copiar', 18) + '<span>Copiar link</span>', 1500);
+    });
+  }
+  $('copy').onclick = () => copiar().catch(() => {});
 }
 
 /* ---------- Só no app ---------- */
@@ -453,28 +465,36 @@ async function capturarApp(motion) {
   return s;
 }
 
-// Mostra telas e janelas com miniatura; resolve com o id escolhido ou null
-async function escolherFonte() {
-  const fontes = await window.kp.fontes();
+// Mostra telas e janelas com miniatura; resolve com o id escolhido ou null.
+// O seletor abre na hora com "Carregando…": as miniaturas levam até uns 2 s com muitas janelas abertas.
+function escolherFonte() {
   $('telas').replaceChildren(); $('janelas').replaceChildren();
+  $('picker').classList.add('carregando');
   return new Promise(resolve => {
-    const fim = id => { hide('picker'); document.onkeydown = null; resolve(id); };
-    for (const f of fontes) {
-      const b = document.createElement('button');
-      b.className = 'fonte';
-      b.title = f.nome;
-      const img = document.createElement('img');
-      img.src = f.thumb; img.alt = '';
-      const nome = document.createElement('span');
-      nome.textContent = f.nome;
-      b.append(img, nome);
-      b.onclick = () => fim(f.id);
-      $(f.tela ? 'telas' : 'janelas').append(b);
-    }
+    let aberto = true;
+    const fim = id => { if (!aberto) return; aberto = false; hide('picker'); document.onkeydown = null; resolve(id); };
     $('cancelar').onclick = () => fim(null);
     document.onkeydown = e => { if (e.key === 'Escape') fim(null); };
     show('picker');
-    $('picker').querySelector('.fonte')?.focus();
+    $('cancelar').focus();
+    window.kp.fontes().then(fontes => {
+      if (!aberto) return;   // cancelou antes das miniaturas chegarem
+      $('picker').classList.remove('carregando');
+      for (const f of fontes) {
+        const b = document.createElement('button');
+        b.className = 'fonte';
+        b.title = f.nome;
+        const img = document.createElement('img');
+        img.src = f.thumb; img.alt = '';
+        const nome = document.createElement('span');
+        nome.textContent = f.nome;
+        b.append(img, nome);
+        b.onclick = () => fim(f.id);
+        $(f.tela ? 'telas' : 'janelas').append(b);
+      }
+      // Leva o foco pra primeira tela, a não ser que a pessoa já tenha ido pra outro lugar com o Tab
+      if (document.activeElement === $('cancelar')) $('picker').querySelector('.fonte')?.focus();
+    }, () => fim(null));
   });
 }
 
@@ -643,11 +663,18 @@ function assistir(sala) {
   $('desmutar').innerHTML = icone('mudo', 18) + 'Ativar o som';
   $('desmutar').onclick = alternarMudo;
   $('sound').onclick = alternarMudo;
-  $('volume').oninput = () => { if (mudo) { mudo = false; ligarAudio(); } atualizar(); };
+  // O volume fica guardado neste navegador; o som sempre começa mudo (o navegador só toca depois de um clique)
+  try { const salvo = localStorage.getItem('volume'); if (salvo !== null) $('volume').value = salvo; } catch {}
+  $('volume').oninput = () => {
+    if (mudo) { mudo = false; ligarAudio(); }
+    try { localStorage.setItem('volume', $('volume').value); } catch {}
+    atualizar();
+  };
   $('full').onclick = alternarTela;
   v.ondblclick = alternarTela;
   document.onfullscreenchange = atualizar;
   document.onkeydown = e => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;   // Ctrl+F (buscar) e cia. não são atalhos do player
     if (e.key === 'm' || e.key === 'M') alternarMudo();
     if (e.key === 'f' || e.key === 'F') alternarTela();
   };
