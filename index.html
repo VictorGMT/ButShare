@@ -663,8 +663,9 @@ function assistir(sala) {
   $('desmutar').innerHTML = icone('mudo', 18) + 'Ativar o som';
   $('desmutar').onclick = alternarMudo;
   $('sound').onclick = alternarMudo;
-  // O volume fica guardado neste navegador; o som sempre começa mudo (o navegador só toca depois de um clique)
-  try { const salvo = localStorage.getItem('volume'); if (salvo !== null) $('volume').value = salvo; } catch {}
+  // O volume fica guardado neste navegador; o som sempre começa mudo (o navegador só toca depois de um clique).
+  // Volume 0 não volta: senão "Ativar o som" não faria som nenhum
+  try { const salvo = localStorage.getItem('volume'); if (salvo > 0) $('volume').value = salvo; } catch {}
   $('volume').oninput = () => {
     if (mudo) { mudo = false; ligarAudio(); }
     try { localStorage.setItem('volume', $('volume').value); } catch {}
