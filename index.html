@@ -382,7 +382,7 @@ function hospedar() {
         setTimeout(() => pc.getStats().then(r => r.forEach(s => {
           if (s.type === 'outbound-rtp' && s.kind === 'video')
             console.info('ButShare vídeo:', r.get(s.codecId)?.mimeType, s.encoderImplementation, s.powerEfficientEncoder ? '(placa de vídeo)' : '(processador)');
-        })), 5000);
+        })).catch(() => {}), 5000);   // o amigo já saiu: a ligação fechou
       });
     }, 0);
     call.on('close', () => { if (calls.get(id) === call) { calls.delete(id); contar(); } });
@@ -598,11 +598,14 @@ function preferirH264(sdp) {
   });
 }
 // Som estéreo a 128 kbps em vez de mono a ~32 kbps (o padrão, feito pra voz). Vai na resposta de quem assiste:
-// é a ficha de quem recebe que diz ao outro lado como codificar.
+// é a ficha de quem recebe que diz ao outro lado como codificar. Só acrescenta o que falta (o Firefox já manda stereo=1).
 function audioEstereo(sdp) {
   const pt = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i)?.[1];
   if (!pt) return sdp;
-  return sdp.replace(new RegExp(`a=fmtp:${pt} [^\\r\\n]*`), l => l.includes('stereo=') ? l : l + ';stereo=1;sprop-stereo=1;maxaveragebitrate=128000');
+  return sdp.replace(new RegExp(`a=fmtp:${pt} [^\\r\\n]*`), l => {
+    const falta = ['stereo=1', 'sprop-stereo=1', 'maxaveragebitrate=128000'].filter(k => !new RegExp('[ ;]' + k.split('=')[0] + '=').test(l));
+    return falta.length ? l + ';' + falta.join(';') : l;
+  });
 }
 
 /* ---------- Quem assiste ---------- */
