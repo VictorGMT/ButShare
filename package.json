@@ -31,7 +31,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "createDesktopShortcut": true,
+      "createDesktopShortcut": "always",
+      "runAfterFinish": false,
       "shortcutName": "ButShare",
       "artifactName": "ButShare-Setup.exe"
     },
