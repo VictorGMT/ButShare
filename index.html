@@ -430,8 +430,9 @@ function hospedar() {
   }
 
   // Liga (ou religa) a tela atual para um amigo; religar permite a nova tela ter ou não áudio
+  const semH264 = new Set();   // amigos que avisaram que a tela chegou preta: pra eles vai o codec padrão
   function ligar(id) {
-    const call = peer.call(id, stream, { sdpTransform: sdp => h264NaPlaca ? preferirH264(sdp) : sdp });
+    const call = peer.call(id, stream, { sdpTransform: sdp => h264NaPlaca && !semH264.has(id) ? preferirH264(sdp) : sdp });
     const antiga = calls.get(id);
     calls.set(id, call);
     antiga?.close();
@@ -490,6 +491,13 @@ function hospedar() {
     // Cada amigo abre uma conexão de dados; a gente responde ligando com a tela
     p.on('connection', conn => {
       conn.on('open', () => ligar(conn.peer));
+      // A tela chegou preta pro amigo (ex.: a placa de vídeo falhou no H.264): liga de novo sem H.264, uma vez só
+      conn.on('data', d => {
+        if (d !== 'tela-preta' || semH264.has(conn.peer) || !calls.has(conn.peer)) return;
+        semH264.add(conn.peer);
+        console.info('ButShare: a tela chegou preta para um amigo, ligando de novo sem H.264');
+        ligar(conn.peer);
+      });
       conn.on('close', () => {
         const c = calls.get(conn.peer);
         if (c) { calls.delete(conn.peer); contar(); c.close(); }
@@ -674,6 +682,15 @@ function audioEstereo(sdp) {
 }
 
 /* ---------- Quem assiste ---------- */
+// Nenhuma imagem chegou, ou chegou toda preta (olha uma miniatura de 32x18)
+function telaPreta(v) {
+  if (!v.videoWidth) return true;
+  const c = document.createElement('canvas');
+  c.width = 32; c.height = 18;
+  const g = c.getContext('2d');
+  g.drawImage(v, 0, 0, 32, 18);
+  return g.getImageData(0, 0, 32, 18).data.every((x, i) => i % 4 === 3 || x < 8);
+}
 function assistir(sala) {
   hide('host'); show('viewer');
   $('sub').textContent = 'Assistindo a tela de um but';
@@ -682,7 +699,7 @@ function assistir(sala) {
   const acabou = () => st('A transmissão terminou.');
 
   // Conecta em etapas, mostrando onde está; se travar 10 s, tenta de novo (até 3 vezes)
-  let peer = null, etapa = '', tentativas = 0, timer = null, atual = null;
+  let peer = null, etapa = '', tentativas = 0, timer = null, atual = null, dados = null;
   function conectar() {
     const p = peer = new Peer();
     const minha = () => peer === p;   // ignora eventos de tentativas antigas
@@ -692,7 +709,7 @@ function assistir(sala) {
     p.on('open', () => {
       if (!minha()) return;
       etapa = 'but'; st('Achando a tela do but…');
-      const conn = p.connect(sala, { reliable: true });
+      const conn = dados = p.connect(sala, { reliable: true });
       conn.on('open', () => { if (minha()) { etapa = 'video'; st('Conectado, carregando a tela…'); } });
       conn.on('close', () => { if (minha()) { etapa = 'fim'; acabou(); } });
     });
@@ -707,6 +724,9 @@ function assistir(sala) {
         st('');
         if (ctx) ligarAudio();   // trocou de tela: liga o som da nova
         atualizar();
+        // Quem compartilha não tem como ver que aqui ficou preto: avisa, e ele liga de novo com outro codec.
+        // Se a tela for preta mesmo, só religa uma vez à toa
+        setTimeout(() => { if (minha() && atual === call && dados?.open && telaPreta(v)) dados.send('tela-preta'); }, 8000);
       });
       call.on('close', () => { if (minha() && atual === call) acabou(); });
     });
