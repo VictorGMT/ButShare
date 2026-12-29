@@ -8,6 +8,7 @@ Compartilhar a tela com os amigos, com qualidade e sem o áudio do Discord.
 ## Como funciona
 
 - O vídeo vai **direto** do PC de quem compartilha para o PC de quem assiste (WebRTC), criptografado de ponta a ponta.
+  Se a internet de alguém bloquear a ligação direta, ele passa por um servidor TURN ([ExpressTURN](https://www.expressturn.com)), que só repassa e não vê a tela. A conta fica no `ICE` do `index.html`.
 - O servidor gratuito do [PeerJS](https://peerjs.com) só apresenta um PC ao outro; ele não vê a tela.
 - O app (Electron) carrega a interface do site, então mudanças no `index.html` chegam para todos sem reinstalar.
 - `audiocap/` é um programinha em C++ que captura o áudio do PC **menos o Discord** (Windows 10 2004+).

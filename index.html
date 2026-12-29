@@ -304,6 +304,15 @@ $('temas').onclick = e => {
 };
 
 const ERROS_DE_REDE = ['network', 'server-error', 'socket-error', 'socket-closed'];   // erros do PeerJS que valem nova tentativa
+// O TURN gratuito que vem no PeerJS saiu do ar (eu-0/us-0.turn.peerjs.com não existem mais), então a lista é nossa.
+// O TURN (ExpressTURN) só entra quando a ligação direta falha; ele repassa o vídeo sem conseguir ver.
+// shortcut: a senha fica visível no site e alguém pode gastar a cota; se acontecer, trocar a senha no painel ou usar senhas temporárias.
+const TURN = 'free.expressturn.com:3478';   // do painel, sem "turn:" na frente
+const ICE = { iceServers: [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: ['turn:' + TURN, 'turn:' + TURN + '?transport=tcp'], username: '000000002113913754', credential: 'ARTD4C5XA2UzRh0YwOrTw7O9QkM=' }
+] };
 const TENTATIVAS = 6;   // novas tentativas, a cada 3 s, antes de desistir
 
 const sala = new URLSearchParams(location.search).get('sala');
@@ -469,7 +478,7 @@ function hospedar() {
   function abrirSala(motion) {
     // Aleatório de verdade e longo: o link da sala não dá para adivinhar
     const id = 'tela-' + crypto.randomUUID();
-    const p = peer = new Peer(id);
+    const p = peer = new Peer(id, { config: ICE });
     clearTimeout(timerSala);
     timerSala = setTimeout(() => salaDemorou(motion), 10000);
     p.on('open', () => {
@@ -701,7 +710,7 @@ function assistir(sala) {
   // Conecta em etapas, mostrando onde está; se travar 10 s, tenta de novo (até 3 vezes)
   let peer = null, etapa = '', tentativas = 0, timer = null, atual = null, dados = null;
   function conectar() {
-    const p = peer = new Peer();
+    const p = peer = new Peer({ config: ICE });
     const minha = () => peer === p;   // ignora eventos de tentativas antigas
     etapa = 'servidor';
     if (!tentativas) st('Conectando ao servidor…');
@@ -721,12 +730,17 @@ function assistir(sala) {
         clearTimeout(timer); etapa = 'ok';
         v.srcObject = s;
         v.play().catch(() => {});
-        st('');
+        v.onplaying = () => st('');   // o 'stream' chega antes da ligação completar: o aviso só some com imagem
         if (ctx) ligarAudio();   // trocou de tela: liga o som da nova
         atualizar();
         // Quem compartilha não tem como ver que aqui ficou preto: avisa, e ele liga de novo com outro codec.
         // Se a tela for preta mesmo, só religa uma vez à toa
         setTimeout(() => { if (minha() && atual === call && dados?.open && telaPreta(v)) dados.send('tela-preta'); }, 8000);
+      });
+      // As internets não conseguiram se ligar (vem antes do 'close'): tenta de novo em vez de dizer que terminou
+      call.on('error', e => {
+        if (!minha() || atual !== call || etapa === 'fim' || e.type !== 'negotiation-failed') return;
+        etapa = 'video'; travou();
       });
       call.on('close', () => { if (minha() && atual === call) acabou(); });
     });
